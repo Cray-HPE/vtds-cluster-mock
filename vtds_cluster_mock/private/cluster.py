@@ -1,7 +1,7 @@
 #
 # MIT License
 #
-# (C) Copyright 2024-2025 Hewlett Packard Enterprise Development LP
+# (C) Copyright 2024-2026 Hewlett Packard Enterprise Development LP
 #
 # Permission is hereby granted, free of charge, to any person obtaining a
 # copy of this software and associated documentation files (the "Software"),
@@ -266,7 +266,7 @@ class Cluster(ClusterAPI):
                 # All blade IPs are the '.1' address of the
                 # network. We need one copy of that value per blade
                 # instance.
-                'blade_ips': [blade_ip] * virtual_blades.blade_count(
+                'addresses': [blade_ip] * virtual_blades.blade_count(
                     blade_class
                 ),
                 'dhcp_server_instance': None,

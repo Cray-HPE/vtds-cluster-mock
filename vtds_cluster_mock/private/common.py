@@ -1,7 +1,7 @@
 #
 # MIT License
 #
-# (C) Copyright 2024-2025 Hewlett Packard Enterprise Development LP
+# (C) Copyright 2024-2026 Hewlett Packard Enterprise Development LP
 #
 # Permission is hereby granted, free of charge, to any person obtaining a
 # copy of this software and associated documentation files (the "Software"),
@@ -165,11 +165,20 @@ class Common:
         """
         return self.build_directory
 
-    def node_hostname(self, node_class, instance, network_name=None):
-        """Get the hostname of a given instance of the specified class
-        of Virtual Node on the specified network. If the network is
-        None or unspecified, return just the computed hostname with no
-        local network suffix.
+    def node_application_metadata(self, node_class):
+        """Retrieve the Application Metadata for a named Node Class
+        from the configuration.
+
+        """
+        node = self.__get_node(node_class)
+        return node.get('application_metadata', {})
+
+    def node_node_name(self, node_class, instance):
+        """Get the node name (used for naming the Virtual Node) of a
+        given instance of the specified class of Virtual Node. Names
+        come first from 'node_naming.node_names' and then are
+        generated from 'node_naming.base_name' and the instance
+        number.
 
         """
         self.__check_node_instance(node_class, instance)
@@ -193,7 +202,42 @@ class Common:
             node_names[instance]
             if instance < len(node_names)
             else "%s-%3.3d" % (base_name, instance + 1)
-        ) + self.__hostname_net_suffix(node_class, network_name)
+        )
+
+    def set_node_node_name(self, node_class, instance, name):
+        """When called during the 'prepare' phase, this allows the
+        caller to change the node name (in the 'node_naming.node_names'
+        list for the node class) for the specified instance of the
+        specified node class to the specified name.
+
+        """
+        self.__check_node_instance(node_class, instance)
+        node_names = [
+            self.node_node_name(node_class, i)
+            for i in range(0, self.node_count(node_class))
+        ]
+        node_names[instance] = name
+        self.__get_node(node_class)['node_naming']['node_names'] = node_names
+
+    def set_node_hostname(self, node_class, instance, name):
+        """Set the hostname of the specified instance of the specified
+        node class. In the mock, hostnames are derived from node names
+        so this is the same as setting the node name.
+
+        """
+        self.set_node_node_name(node_class, instance, name)
+
+    def node_hostname(self, node_class, instance, network_name=None):
+        """Get the hostname of a given instance of the specified class
+        of Virtual Node on the specified network. If the network is
+        None or unspecified, return just the computed hostname with no
+        local network suffix.
+
+        """
+        return (
+            self.node_node_name(node_class, instance) +
+            self.__hostname_net_suffix(node_class, network_name)
+        )
 
     def node_ipv4_addr(self, node_class, instance, network_name):
         """Get the configured IPv4 address (if any) for the specified
@@ -206,13 +250,36 @@ class Common:
         """
         self.__check_node_instance(node_class, instance)
         interface = self.__get_node_interface(node_class, network_name)
-        addrs = interface.get('ipv4_addrs', [])
-        if len(addrs) < instance:
+        addrs = interface.get(
+            'ipv4_addrs',
+            interface.get('addr_info', {}).get('ipv4', {}).get('addresses', [])
+        )
+        if len(addrs) <= instance:
             # No address for this instance in the list of static or
             # reserved addresses, so this node falls back to
             # 'dynamic'.
             return None
         return addrs[instance]
+
+    def node_address_families(self, node_class, network_name):
+        """Compose an 'address_families' list suitable to use in
+        composing an Addressing object from information found in a
+        given node_class. Returns None if the node class is not
+        connected to the named network.
+
+        """
+        if network_name not in self.node_networks(node_class):
+            return None
+        interface = self.__get_node_interface(node_class, network_name)
+        addr_info = interface.get('addr_info', {})
+        return [
+            {
+                'family': family['family'],
+                'addresses': family['addresses']
+            }
+            for _, family in addr_info.items()
+            if 'family' in family and 'addresses' in family
+        ]
 
     def node_count(self, node_class):
         """Get the number of Virtual Blade instances of the specified
