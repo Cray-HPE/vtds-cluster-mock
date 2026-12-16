@@ -1,7 +1,7 @@
 #
 # MIT License
 #
-# (C) Copyright 2025 Hewlett Packard Enterprise Development LP
+# (C) Copyright 2025-2026 Hewlett Packard Enterprise Development LP
 #
 # Permission is hereby granted, free of charge, to any person obtaining a
 # copy of this software and associated documentation files (the "Software"),
@@ -43,7 +43,7 @@ cluster:
         # The IPv4 CIDR of the network
         cidr: 10.234.0.0/16
     non_cluster: true
-    blade_interconnect: mock_interconnect
+    blade_interconnect: mock-interconnect
   # The 'networks' section defines virtual networks to be deployed to
   # construct the cluster. The example network shown here is meant to
   # be illutrative, but will not show up in your configuration. An
@@ -70,7 +70,7 @@ cluster:
           # The IPv4 CIDR of the network
           cidr: 10.254.0.0/16
       non_cluster: False
-      blade_interconnect: mock_interconnect
+      blade_interconnect: mock-interconnect
   node_classes:
     ubuntu_24_04_node:
       # The 'node_count' field indicates how many nodes of this type
@@ -81,8 +81,9 @@ cluster:
       host_blade:
         # The 'blade_class' field is the Virtual
         # Blade class on which Virtual Nodes are placed.
-        blade_class: base-blade  # need to replace this in an
-        # overlay The 'instance_capacity' field indicates the
+        blade_class: mock_blade  # the blade class of the mock Provider;
+        # replace this in an overlay when using another Provider. The
+        # 'instance_capacity' field indicates the
         # maximum number of instances of this class that can be
         # hosted on a given host blade.
         instance_capacity: 1

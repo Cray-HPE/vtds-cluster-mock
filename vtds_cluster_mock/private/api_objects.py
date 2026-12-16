@@ -1,7 +1,7 @@
 #
 # MIT License
 #
-# (C) Copyright 2024-2025 Hewlett Packard Enterprise Development LP
+# (C) Copyright 2024-2026 Hewlett Packard Enterprise Development LP
 #
 # Permission is hereby granted, free of charge, to any person obtaining a
 # copy of this software and associated documentation files (the "Software"),
@@ -24,6 +24,8 @@
 and operations in the provider layer.
 
 """
+from copy import deepcopy
+
 from vtds_base import (
     ContextualError,
     log_paths,
@@ -100,7 +102,7 @@ class VirtualNodes(VirtualNodesBase):
         return self.common.node_ssh_key_secret(node_class)
 
     def node_ssh_key_paths(self, node_class):
-        return self.common.node_ssh_key_paths(node_class)
+        return self.common.ssh_key_paths(node_class)
 
     def connect_node(self, node_class, instance, remote_port):
         return NodeConnection(self.common, node_class, instance, remote_port)
@@ -190,9 +192,26 @@ class VirtualNetworks(VirtualNetworksBase):
         network = self.__network_by_name(network_name)
         return network.get('application_metadata', {})
 
-    def ipv4_cidr(self, network_name):
+    def __address_family(self, network_name, family):
+        """Get the address_family block for the specified address
+        family from the named network or None if there isn't one.
+
+        """
         network = self.__network_by_name(network_name)
-        return network.get('ipv4_cidr', None)
+        candidates = [
+            address_family
+            for _, address_family in network.get(
+                'address_families', {}
+            ).items()
+            if address_family.get('family', None) == family
+        ]
+        return candidates[0] if candidates else None
+
+    def ipv4_cidr(self, network_name):
+        address_family = self.__address_family(network_name, 'AF_INET')
+        if address_family is None:
+            return None
+        return address_family.get('cidr', None)
 
     def non_cluster_network(self, network_name):
         network = self.__network_by_name(network_name)
@@ -204,29 +223,34 @@ class VirtualNetworks(VirtualNetworksBase):
 
     def blade_class_addressing(self, blade_class, network_name):
         network = self.__network_by_name(network_name)
-        candidates = [
-            candidate.get('blade_instances', [])
-            for candidate in network.get('connected_blades', [])
-            if candidate.get('blade_class', None) == blade_class
+        connected_families = [
+            address_family
+            for _, address_family in network.get(
+                'address_families', {}
+            ).items()
+            if 'family' in address_family and [
+                blade
+                for blade in address_family.get('connected_blades', [])
+                if blade.get('blade_class', None) == blade_class
+            ]
         ]
-        if len(candidates > 1):
-            raise ContextualError(
-                "the vTDS cluster network '%s' configuration is populated "
-                "with more than one list of connected blades for blade "
-                "class '%s'" % (
-                    network_name, blade_class
-                )
-            )
-        connected_instances = candidates[0] if len(candidates) > 0 else []
         address_families = [
             {
-                'family': family['family'],
-                'addresses': family['addresses']
+                'family': address_family['family'],
+                'addresses': [
+                    address
+                    for blade in address_family['connected_blades']
+                    if blade.get('blade_class', None) == blade_class
+                    for address in blade.get('addresses', [])
+                ]
             }
-            for family in network.get('address_families', [])
-            if 'family' in family and 'addresses' in family
+            for address_family in connected_families
         ]
-        return Addressing(connected_instances, address_families)
+        count = max(
+            (len(family['addresses']) for family in address_families),
+            default=0
+        )
+        return Addressing(list(range(0, count)), address_families)
 
 
 # pylint: disable=too-many-instance-attributes
@@ -558,22 +582,24 @@ class Addressing(AddressingBase):
     def __init__(self, connected_instances, address_families):
         """Constructor
         """
-        self.connected_instances = connected_instances.copy()
+        self.connected_instances = deepcopy(connected_instances)
         # Our local address_families contains, for each address
         # family, an expanded list of addresses indexed by instance
         # number. The incoming address_families contains a compressed
         # list of addresses that lines up with the list of instances
         # in the object. Expand the list here, filling in None for any
         # instance numbers that are not in the list of instances.
-        tmp = self.connected_instances.copy()
-        address_families = address_families.copy()  # So we can muck with it...
+        tmp = deepcopy(self.connected_instances)
+        address_families = deepcopy(address_families)  # So we can muck with it
         tmp.sort()  # So the highest numbered instance is in [-1]
-        top_instance = tmp[-1]
+        # With no connected instances, -1 makes the loop below empty.
+        top_instance = tmp[-1] if tmp else -1
         self.families = {
             family['family']: [
                 family['addresses'].pop(0)
-                if instance in self.connected_instances else None
-                for instance in range(0, top_instance)
+                if instance in self.connected_instances and family['addresses']
+                else None
+                for instance in range(0, top_instance + 1)
             ]
             for family in address_families
             if 'family' in family and 'addresses' in family
@@ -582,7 +608,7 @@ class Addressing(AddressingBase):
     def address(self, family, instance):
         return (
             self.addresses(family)[instance]
-            if instance in self.connected_instances
+            if instance in self.connected_instances and family in self.families
             else None
         )
 
